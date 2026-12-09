@@ -3,7 +3,9 @@ package com.bx.implatform.service.impl;
 import cn.hutool.core.collection.CollectionUtil;
 import cn.hutool.core.util.StrUtil;
 import com.alibaba.fastjson.JSON;
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.toolkit.IdWorker;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
@@ -42,6 +44,7 @@ import org.apache.commons.lang3.time.DateUtils;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.springframework.aop.framework.AopContext;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -77,13 +80,38 @@ public class PrivateMessageServiceImpl extends ServiceImpl<PrivateMessageMapper,
         message.setSendId(session.getUserId());
         message.setStatus(MessageStatus.PENDING.code());
         message.setSendTime(new Date());
-        // 过滤内容中的敏感词
+        List<PrivateMessage>hasSaved=this.list(new QueryWrapper<PrivateMessage>().eq("send_id", message.getSendId())
+                .eq("recv_id", message.getRecvId()).eq("local_id", message.getLocalId()));
         if (MessageType.TEXT.code().equals(dto.getType())) {
             message.setContent(sensitiveFilterUtil.filter(dto.getContent()));
         }
+        if(!hasSaved.isEmpty()){
+            if(hasSaved.get(0).getType().equals(message.getType())&&message.getContent().equals(hasSaved.get(0).getContent())){
+                PrivateMessageVO vo = BeanUtils.copyProperties(hasSaved.get(0), PrivateMessageVO.class);
+                return vo;
+            }
+            throw new GlobalException("该内容已存在且与当前内容不符");
+        }
         // 保存消息(走代理触发分布式锁)
         PrivateMessageServiceImpl proxy = (PrivateMessageServiceImpl) AopContext.currentProxy();
-        proxy.saveMessage(message);
+        try{
+            proxy.saveMessage(message);
+        }catch (DuplicateKeyException e) {
+            String msg = e.getMessage();
+            if (msg != null && msg.contains("uk_send_recv_local")) {
+                log.info("数据库插入异常{}", msg);
+                List<PrivateMessage>isSRL=this.list(new QueryWrapper<PrivateMessage>().eq("send_id", message.getSendId())
+                        .eq("recv_id", message.getRecvId()).eq("local_id", message.getLocalId()));
+                if(!isSRL.isEmpty()){
+                    if(isSRL.get(0).getType().equals(message.getType())&&message.getContent().equals(isSRL.get(0).getContent())){
+                        PrivateMessageVO vo = BeanUtils.copyProperties(isSRL.get(0), PrivateMessageVO.class);
+                        return vo;
+                    }
+                    throw new GlobalException("该内容已存在且与当前内容不符");
+                }
+            }
+            throw e;
+        }
         // 推送消息
         PrivateMessageVO vo = BeanUtils.copyProperties(message, PrivateMessageVO.class);
         IMPrivateMessage<PrivateMessageVO> sendMessage = new IMPrivateMessage<>();
@@ -275,7 +303,6 @@ public class PrivateMessageServiceImpl extends ServiceImpl<PrivateMessageMapper,
         }
         message.setSeqNo(getNextSeqNo(message.getConvKey()));
         save(message);
-        // 记录消息最大id
         String key = StrUtil.join(":", RedisKey.IM_PRIVATE_MESSAGE_MAX_ID, message.getConvKey());
         redisTemplate.opsForValue().set(key, message.getId(), Constant.MAX_OFFLINE_MESSAGE_DAYS, TimeUnit.DAYS);
     }
