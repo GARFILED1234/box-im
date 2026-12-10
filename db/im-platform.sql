@@ -51,6 +51,25 @@ create table `im_private_message`
     key         `idx_recv_id` (`recv_id`)
 ) engine = innodb charset = utf8mb4 comment '私聊消息';
 
+CREATE TABLE `im_private_message_outbox`
+(
+    `id`               BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '主键',
+    `message_id`       BIGINT NOT NULL COMMENT '私聊消息ID',
+    `sender_terminal`  INT NOT NULL COMMENT '发送者终端',
+    `status`            TINYINT NOT NULL DEFAULT 0 COMMENT '状态 0待处理 1处理中 2等待重试 3完成 4终止',
+    `retry_count`       INT NOT NULL DEFAULT 0 COMMENT '重试次数',
+    `next_retry_time`  DATETIME(3) DEFAULT NULL COMMENT '下次重试时间',
+    `locked_until`     DATETIME(3) DEFAULT NULL COMMENT '任务租约到期时间',
+    `lock_token` VARCHAR(64) DEFAULT NULL COMMENT '任务领取令牌',
+    `last_error`       VARCHAR(1000) DEFAULT NULL COMMENT '最近一次错误',
+    `created_time`     DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间',
+    `updated_time`     DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+        ON UPDATE CURRENT_TIMESTAMP(3) COMMENT '更新时间',
+    UNIQUE KEY `uk_message_id` (`message_id`),
+    KEY `idx_status_retry_time` (`status`, `next_retry_time`, `id`),
+    KEY `idx_locked_until` (`status`, `locked_until`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='私聊消息投递任务表';
+
 create table `im_group`
 (
     `id`               bigint       not null auto_increment primary key comment 'id',

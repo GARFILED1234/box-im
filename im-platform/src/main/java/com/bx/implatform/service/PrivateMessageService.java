@@ -19,6 +19,7 @@ public interface PrivateMessageService extends IService<PrivateMessage> {
      * @return 消息id
      */
     PrivateMessageVO sendMessage(PrivateMessageDTO dto);
+    PrivateMessageVO sendSavedMessage(PrivateMessage message, Integer senderTerminal);
 
 
     /**

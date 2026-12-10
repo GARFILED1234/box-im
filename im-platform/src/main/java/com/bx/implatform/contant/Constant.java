@@ -41,4 +41,10 @@ public final class Constant {
      */
     public static final Long MAX_OFFLINE_MESSAGE_SIZE = 10000L;
 
+    public static final Integer MAX_RETRY_COUNT=10;
+
+    public static final Integer DEFAULT_LEASE_SECONDS=60;
+
+    public static final Integer DEFAULT_BATCH_SIZE=100;
+
 }

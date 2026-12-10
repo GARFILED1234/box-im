@@ -3,7 +3,6 @@ package com.bx.implatform.service.impl;
 import cn.hutool.core.collection.CollectionUtil;
 import cn.hutool.core.util.StrUtil;
 import com.alibaba.fastjson.JSON;
-import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
@@ -23,6 +22,7 @@ import com.bx.implatform.dto.PrivateMessageDTO;
 import com.bx.implatform.dto.PrivateMessageHistoryDTO;
 import com.bx.implatform.entity.MessageDeletion;
 import com.bx.implatform.entity.PrivateMessage;
+import com.bx.implatform.entity.PrivateMessageOutbox;
 import com.bx.implatform.enums.ChatType;
 import com.bx.implatform.enums.DeleteType;
 import com.bx.implatform.enums.MessageStatus;
@@ -31,6 +31,7 @@ import com.bx.implatform.exception.GlobalException;
 import com.bx.implatform.mapper.PrivateMessageMapper;
 import com.bx.implatform.service.FriendService;
 import com.bx.implatform.service.MessageDeletionService;
+import com.bx.implatform.service.PrivateMessageOutboxService;
 import com.bx.implatform.service.PrivateMessageService;
 import com.bx.implatform.session.SessionContext;
 import com.bx.implatform.session.UserSession;
@@ -65,7 +66,9 @@ public class PrivateMessageServiceImpl extends ServiceImpl<PrivateMessageMapper,
     private final SensitiveFilterUtil sensitiveFilterUtil;
     private final RedisTemplate<String, Object> redisTemplate;
     private final RedissonClient redissonClient;
+    private final PrivateMessageOutboxService privateMessageOutboxService;
 
+    @Transactional(rollbackFor = Exception.class)
     @Override
     public PrivateMessageVO sendMessage(PrivateMessageDTO dto) {
         validMessage(dto);
@@ -113,15 +116,22 @@ public class PrivateMessageServiceImpl extends ServiceImpl<PrivateMessageMapper,
             throw e;
         }
         // 推送消息
+        privateMessageOutboxService.createTask(session.getTerminal(),message.getId());
+        PrivateMessageVO vo = BeanUtils.copyProperties(message, PrivateMessageVO.class);
+        return vo;
+    }
+
+    @Override
+    public PrivateMessageVO sendSavedMessage(PrivateMessage message, Integer senderTerminal) {
         PrivateMessageVO vo = BeanUtils.copyProperties(message, PrivateMessageVO.class);
         IMPrivateMessage<PrivateMessageVO> sendMessage = new IMPrivateMessage<>();
-        sendMessage.setSender(new IMUserInfo(session.getUserId(), session.getTerminal()));
+        sendMessage.setSender(new IMUserInfo(message.getSendId(), senderTerminal));
         sendMessage.setRecvId(vo.getRecvId());
         sendMessage.setSendToSelf(true);
         sendMessage.setData(vo);
         sendMessage.setSendResult(true);
         imClient.sendPrivateMessage(sendMessage);
-        log.info("发送私聊消息,发送id:{},接收id:{},内容:{}", session.getUserId(), dto.getRecvId(), dto.getContent());
+        log.info("发送私聊消息,发送id:{},接收id:{},内容:{}", message.getSendId(), message.getRecvId(), message.getContent());
         return vo;
     }
 
